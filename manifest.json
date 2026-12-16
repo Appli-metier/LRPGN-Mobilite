@@ -1,0 +1,19 @@
+{
+  "name": "LRPGN Mobilité",
+  "short_name": "LRPGN Mobilité",
+  "description": "Rédaction de Procès-Verbaux",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f8",
+  "theme_color": "#062653",
+  "icons": [
+    {
+      "src": "./logo-lrpgn-mobilite.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
