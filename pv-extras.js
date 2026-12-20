@@ -436,6 +436,7 @@
     }
     const r = _switchView.apply(this, arguments);
     decorateChrome();
+    requestAnimationFrame(decorateChrome);
     if (v === 'preview') { updateLockBanner(); scheduleFit(); setTimeout(scheduleFit, 250); }
     return r;
   };
@@ -1016,18 +1017,22 @@
       nav.style.visibility = 'visible';
       nav.style.opacity = '1';
     }
+    const applyTab = (btn, iconHtml, text) => {
+      if (!btn) return;
+      if (!btn.querySelector('.tab-label')) {
+        btn.innerHTML = iconHtml + '<span class="tab-label">' + text + '</span>';
+      }
+      btn.style.display = 'flex';
+      btn.style.visibility = 'visible';
+      btn.style.opacity = '1';
+    };
     const h = $('#tab-home'), s = $('#tab-settings');
-    if (h) {
-      if (!$('.ic', h)) h.innerHTML = ICON.home + '<span>Accueil &amp; Archives</span>';
-      h.style.display = 'inline-flex';
-      h.style.visibility = 'visible';
-      h.style.opacity = '1';
-    }
-    if (s) {
-      if (!$('.ic', s)) s.innerHTML = ICON.sliders + '<span>Paramétrage</span>';
-      s.style.display = 'inline-flex';
-      s.style.visibility = 'visible';
-      s.style.opacity = '1';
+    applyTab(h, ICON.home, 'Accueil &amp; Archives');
+    applyTab(s, ICON.sliders, 'Paramétrage');
+    const activeView = $('.view.active');
+    if (activeView && h && s) {
+      h.classList.toggle('active', activeView.id === 'view-home');
+      s.classList.toggle('active', activeView.id === 'view-settings');
     }
   }
 
