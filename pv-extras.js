@@ -1013,26 +1013,34 @@
     }
     const nav = $('.nav-tabs');
     if (nav) {
-      nav.style.display = 'flex';
+      nav.style.display = 'grid';
+      nav.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
       nav.style.visibility = 'visible';
       nav.style.opacity = '1';
     }
     const applyTab = (btn, iconHtml, text) => {
       if (!btn) return;
       if (!btn.querySelector('.tab-label')) {
-        btn.innerHTML = iconHtml + '<span class="tab-label">' + text + '</span>';
+        btn.innerHTML = iconHtml + '<span class="tab-label">' + esc(text) + '</span>';
       }
       btn.style.display = 'flex';
+      btn.style.width = '100%';
       btn.style.visibility = 'visible';
       btn.style.opacity = '1';
     };
     const h = $('#tab-home'), s = $('#tab-settings');
-    applyTab(h, ICON.home, 'Accueil &amp; Archives');
+    applyTab(h, ICON.home, 'Accueil & Archives');
     applyTab(s, ICON.sliders, 'Paramétrage');
     const activeView = $('.view.active');
     if (activeView && h && s) {
-      h.classList.toggle('active', activeView.id === 'view-home');
-      s.classList.toggle('active', activeView.id === 'view-settings');
+      const homeActive = activeView.id === 'view-home';
+      const settingsActive = activeView.id === 'view-settings';
+      h.classList.toggle('active', homeActive);
+      s.classList.toggle('active', settingsActive);
+      h.style.color = homeActive ? '#0b2a57' : '#334155';
+      h.style.backgroundColor = homeActive ? '#e4ecf8' : '#ffffff';
+      s.style.color = settingsActive ? '#0b2a57' : '#334155';
+      s.style.backgroundColor = settingsActive ? '#e4ecf8' : '#ffffff';
     }
   }
 
