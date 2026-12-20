@@ -89,7 +89,6 @@
     const p = (n) => String(n).padStart(2, '0');
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
-  // L'original utilisait toISOString() (UTC) : entre minuit et 1h/2h la date était celle de la veille.
   window.getTodayISO = function () { return localISO(new Date()); };
 
   /* =========================================================
@@ -117,7 +116,6 @@
     };
     const APJ = 'Agent de Police Judiciaire';
 
-    /* Planche photographique */
     if (d.type === 'planche_photo') {
       need(d.plUnite, 'Unité non renseignée.', 'pl-unite');
       need(d.plDatePv, 'Date du PV non renseignée.', 'pl-date-pv');
@@ -134,7 +132,6 @@
       return { E: E, W: W };
     }
 
-    /* Éléments communs (cartouche, paramétrage) */
     if (!s.unite) add(E, 'Unité d\'affectation non renseignée dans le Paramétrage.', '@settings');
     if (!s.residence) add(E, 'Lieu de résidence non renseigné dans le Paramétrage.', '@settings');
     if (!s.compagnie) add(W, 'Compagnie / Groupement absent du Paramétrage (cartouche incomplet).', '@settings');
@@ -146,7 +143,6 @@
 
     const t = d.type;
 
-    /* PV 6 : perquisition */
     if (t === 'perquisition') {
       if (s.qualite === APJ) add(W, 'Votre qualité par défaut est APJ, or ce PV est rédigé en tant qu\'OPJ.', '@settings');
       need(d.pqAdresse, 'Adresse du lieu de perquisition non renseignée.', 'pq-adresse');
@@ -206,7 +202,6 @@
       return { E: E, W: W };
     }
 
-    /* PV 3 : police de la route */
     if (t === 'police_route') {
       if (d.prEnquete === 'flagrance' && s.qualite === APJ) add(W, 'Enquête de flagrance : ce PV est rédigé en tant qu\'OPJ, or votre qualité par défaut est APJ.', '@settings');
       need(d.prComposition, 'Composition de l\'équipe non renseignée.', 'pr-composition');
@@ -229,7 +224,6 @@
       return { E: E, W: W };
     }
 
-    /* Éléments de saisine communs aux PV 1, 2 et 4 */
     need(d.composition, 'Composition de l\'équipe non renseignée.', 'f-composition');
     need(d.infraction, 'Type d\'intervention / infraction non renseigné.', 'f-infraction');
     need(d.adresseFaits, 'Adresse de l\'intervention non renseignée.', 'f-adresse-faits');
@@ -237,7 +231,6 @@
     need(d.heureFaits, 'Heure des faits / engagement non renseignée.', 'f-heure-faits');
     notFuture('Faits / engagement', d.dateFaits, d.heureFaits, 'f-heure-faits');
 
-    /* PV 4 : interpellation et mise à disposition */
     if (t === 'interpellation') {
       need(d.lieuRedac, 'Lieu de rédaction non renseigné.', 'f-lieu-redac');
       need(d.idNom, 'Nom de la personne mise en cause non renseigné.', 'id-nom');
@@ -264,7 +257,6 @@
       return { E: E, W: W };
     }
 
-    /* PV 1 et 2 : transport, constatations, mesures prises */
     if ((t === 'transport_interp' || (t === 'transport_constat' && d.typeEnquete === 'flagrance')) && s.qualite === APJ) {
       add(W, 'Ce PV est rédigé en tant qu\'OPJ, or votre qualité par défaut est APJ.', '@settings');
     }
@@ -443,6 +435,7 @@
       reopenRecord(currentPV.id);
     }
     const r = _switchView.apply(this, arguments);
+    decorateChrome();
     if (v === 'preview') { updateLockBanner(); scheduleFit(); setTimeout(scheduleFit, 250); }
     return r;
   };
@@ -457,9 +450,6 @@
     return _editRecord.apply(this, arguments);
   };
 
-  // Correctif : à l'ouverture d'un aperçu depuis l'accueil, le formulaire contenait encore
-  // un AUTRE PV ; « Enregistrer » / « Archiver » écrivait alors les mauvaises données.
-  // On charge donc le formulaire avec ce PV (sans initialiser la carte → aucune requête réseau).
   const _previewRecord = window.previewRecord;
   window.previewRecord = function (id) {
     const rec = getAllRecords().find((r) => r.id === id);
@@ -512,7 +502,6 @@
 
   const _applyPrint = window.applySignatureAndPrint;
   window.applySignatureAndPrint = function () {
-    // Le navigateur propose le titre du document comme nom de fichier PDF.
     const oldTitle = document.title;
     document.title = pdfName(currentPV);
     const restore = () => { document.title = oldTitle; window.removeEventListener('afterprint', restore); };
@@ -530,7 +519,6 @@
     runCheck('pdf', () => _openSig.apply(self, args));
   };
 
-  /* PDF direct : n'apparaît que si vendor/html2pdf.bundle.min.js est présent (même origine). */
   function detectHtml2Pdf() {
     if (location.protocol === 'file:' || !window.fetch) return;
     fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' }).then((r) => {
@@ -638,7 +626,6 @@
     $('#view-preview').insertBefore(banner, $('#view-preview').firstChild);
   }
 
-  // La pagination mesure des positions : on neutralise l'échelle pendant le calcul.
   const _paginate = window.updatePaginationAndContinuationHeaders;
   window.updatePaginationAndContinuationHeaders = function () {
     const t = $('#pv-render-target');
@@ -648,7 +635,6 @@
     finally { if (t) t.style.transform = prev; scheduleFit(); }
   };
 
-  /* Libellé du CORG paramétrable (codé en dur « LA ROCHE SUR YON » à l'origine) */
   const _render = window.renderPVDocument;
   window.renderPVDocument = function (d) {
     const r = _render.apply(this, arguments);
@@ -760,7 +746,6 @@
     'tr-corps': 'Corps du délit', 'tr-diverses': 'Mesures diverses', 'pr-constatations': 'Constatations route',
     'pv1-raisons': 'Interpellation', 'pq-lieux-desc': 'Perquisition'
   };
-  // Modèles d'exemple : à relire et adapter aux usages de votre unité.
   const DEFAULT_SNIPPETS = [
     ['Arrivée', 'Dès notre arrivée, nous prenons contact avec les personnes présentes et recueillons les premiers renseignements.'],
     ['Arrivée', 'Les services de secours sont déjà présents sur les lieux et prennent en charge la victime.'],
@@ -877,7 +862,6 @@
     decorateSnippets();
   }
 
-  /* ---- Paramétrage : options complémentaires + gestion des phrases ---- */
   function renderSnippetManager() {
     const host = $('#ex-snip-list');
     if (!host) return;
@@ -1026,9 +1010,25 @@
     if (brand && !$('small', brand)) {
       brand.innerHTML = '<span>Rédaction de Procès-Verbaux</span><small>Données stockées uniquement sur cet appareil</small>';
     }
+    const nav = $('.nav-tabs');
+    if (nav) {
+      nav.style.display = 'flex';
+      nav.style.visibility = 'visible';
+      nav.style.opacity = '1';
+    }
     const h = $('#tab-home'), s = $('#tab-settings');
-    if (h && !$('.ic', h)) h.innerHTML = ICON.home + '<span>Accueil &amp; Archives</span>';
-    if (s && !$('.ic', s)) s.innerHTML = ICON.sliders + '<span>Paramétrage</span>';
+    if (h) {
+      if (!$('.ic', h)) h.innerHTML = ICON.home + '<span>Accueil &amp; Archives</span>';
+      h.style.display = 'inline-flex';
+      h.style.visibility = 'visible';
+      h.style.opacity = '1';
+    }
+    if (s) {
+      if (!$('.ic', s)) s.innerHTML = ICON.sliders + '<span>Paramétrage</span>';
+      s.style.display = 'inline-flex';
+      s.style.visibility = 'visible';
+      s.style.opacity = '1';
+    }
   }
 
   function decorateDateTime() {
