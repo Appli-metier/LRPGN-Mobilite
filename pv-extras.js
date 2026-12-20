@@ -2,6 +2,8 @@
    pv-extras.js — Surcouche LRPGN Mobilité
    - Contrôle de complétude avant PDF / archivage
    - Verrouillage des PV archivés (réouverture explicite)
+   - Confirmation + effacement des signatures lors d'une modification
+   - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
    - Nom de fichier PDF explicite (+ PDF direct si html2pdf présent)
    - Aperçu A4 mis à l'échelle, liste d'archives, ergonomie mobile
@@ -40,6 +42,10 @@
   const KEY_SNIP = 'gnd_pv_snippets_v1';
   const DEFAULT_EXTRAS = { corg: 'CORG de LA ROCHE SUR YON' };
   const OLD_CORG = 'CORG de LA ROCHE SUR YON';
+  const SIG_KEYS = [
+    'signatureDataUrl', 'presentSignatureDataUrl', 'opjSignatureDataUrl',
+    'w1SignatureDataUrl', 'w2SignatureDataUrl', 'tripleOpjSignatureDataUrl'
+  ];
 
   const TYPE_LABELS = {
     transport_constat: 'PV Transport (Constatations)',
@@ -90,6 +96,65 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
   window.getTodayISO = function () { return localISO(new Date()); };
+
+  /* ---------- signatures : confirmation & effacement ---------- */
+  const isSigned = (r) => !!(r && SIG_KEYS.some((k) => !!r[k]));
+  let editSigPromptArmed = true;
+
+  function wipeSignaturesForRecord(id) {
+    SIG_KEYS.forEach((k) => {
+      if (currentPV && (!id || currentPV.id === id)) currentPV[k] = '';
+      try { window[k] = ''; } catch (e) { /* ignore */ }
+    });
+    if (typeof clearStoredSignatures === 'function') {
+      try { clearStoredSignatures(); } catch (e) { /* ignore */ }
+    }
+    if (!id) return;
+    try {
+      const recs = getAllRecords();
+      const idx = recs.findIndex((r) => r.id === id);
+      if (idx >= 0) {
+        SIG_KEYS.forEach((k) => { recs[idx][k] = ''; });
+        localStorage.setItem(STORAGE_RECORDS, JSON.stringify(recs));
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function confirmAndClearSignaturesIfSigned(recOrPv, reason) {
+    const target = recOrPv || currentPV;
+    if (!isSigned(target)) return true;
+    const ok = confirm(
+      'Ce procès-verbal est déjà signé.\n\n' +
+      (reason || 'Toute modification') + ' va effacer la signature actuelle et il faudra resigner avant de créer le PDF.\n\n' +
+      'Confirmez-vous la modification ?'
+    );
+    if (!ok) return false;
+    wipeSignaturesForRecord(target.id);
+    toast('Signature effacée : il faudra resigner après modification.', 'ok', 4200);
+    return true;
+  }
+
+  function bindSignatureClearOnFormEdit() {
+    const form = $('#pv-form');
+    if (!form || form.dataset.sigGuard) return;
+    form.dataset.sigGuard = '1';
+    const guard = () => {
+      if (!editSigPromptArmed) return;
+      if (!currentPV || !isSigned(currentPV)) return;
+      editSigPromptArmed = false;
+      const ok = confirmAndClearSignaturesIfSigned(currentPV, 'La modification du procès-verbal');
+      if (!ok) {
+        const saved = getAllRecords().find((r) => r.id === currentPV.id);
+        if (saved && typeof loadPVIntoEditor === 'function') {
+          loadPVIntoEditor(JSON.parse(JSON.stringify(saved)));
+          SIG_KEYS.forEach((k) => { currentPV[k] = saved[k] || ''; });
+        }
+      }
+      setTimeout(() => { editSigPromptArmed = true; }, 350);
+    };
+    form.addEventListener('input', guard, true);
+    form.addEventListener('change', guard, true);
+  }
 
   /* =========================================================
      1. CONTRÔLE DE COMPLÉTUDE
@@ -373,11 +438,13 @@
         recs[i].status = 'draft';
         recs[i].lockLog = (recs[i].lockLog || []).concat({ at: new Date().toISOString(), action: 'rouvert', lockedAt: recs[i].lockedAt || null });
         delete recs[i].lockedAt;
+        SIG_KEYS.forEach((k) => { recs[i][k] = ''; });
         localStorage.setItem(STORAGE_RECORDS, JSON.stringify(recs));
       }
       if (currentPV && currentPV.id === id) {
         currentPV.status = 'draft';
         delete currentPV.lockedAt;
+        SIG_KEYS.forEach((k) => { currentPV[k] = ''; });
         if (i >= 0) currentPV.lockLog = recs[i].lockLog;
       }
       const b = $('#editor-status-badge');
@@ -403,8 +470,7 @@
       const recs = getAllRecords();
       const i = recs.findIndex((r) => r.id === currentPV.id);
       if (i < 0) return;
-      ['signatureDataUrl', 'presentSignatureDataUrl', 'opjSignatureDataUrl', 'w1SignatureDataUrl',
-       'w2SignatureDataUrl', 'tripleOpjSignatureDataUrl'].forEach((k) => { recs[i][k] = currentPV[k] || ''; });
+      SIG_KEYS.forEach((k) => { recs[i][k] = currentPV[k] || ''; });
       localStorage.setItem(STORAGE_RECORDS, JSON.stringify(recs));
     } catch (e) { /* quota : sans gravité, le PDF est déjà produit */ }
   }
@@ -430,9 +496,13 @@
   /* ---- enveloppes des fonctions d'origine ---- */
   const _switchView = window.switchView;
   window.switchView = function (v) {
-    if (v === 'editor' && currentPV && currentPV.status === 'final') {
-      if (!confirmReopen()) return;
-      reopenRecord(currentPV.id);
+    if (v === 'editor' && currentPV) {
+      if (currentPV.status === 'final') {
+        if (!confirmReopen()) return;
+        reopenRecord(currentPV.id);
+      } else if (isSigned(currentPV)) {
+        if (!confirmAndClearSignaturesIfSigned(currentPV, 'L\'ouverture en modification')) return;
+      }
     }
     const r = _switchView.apply(this, arguments);
     decorateChrome();
@@ -444,11 +514,17 @@
   const _editRecord = window.editRecord;
   window.editRecord = function (id) {
     const rec = getAllRecords().find((r) => r.id === id);
-    if (rec && rec.status === 'final') {
-      if (!confirmReopen()) return;
-      reopenRecord(id);
+    if (rec) {
+      if (rec.status === 'final') {
+        if (!confirmReopen()) return;
+        reopenRecord(id);
+      } else if (isSigned(rec)) {
+        if (!confirmAndClearSignaturesIfSigned(rec, 'La modification de ce procès-verbal')) return;
+      }
     }
-    return _editRecord.apply(this, arguments);
+    editSigPromptArmed = false;
+    try { return _editRecord.apply(this, arguments); }
+    finally { setTimeout(() => { editSigPromptArmed = true; }, 250); }
   };
 
   const _previewRecord = window.previewRecord;
@@ -457,9 +533,10 @@
     if (rec) {
       const stub = window.initPlancheMap;
       window.initPlancheMap = function () {};
+      editSigPromptArmed = false;
       try { loadPVIntoEditor(JSON.parse(JSON.stringify(rec))); }
       catch (e) { console.warn('Chargement du formulaire :', e); }
-      finally { window.initPlancheMap = stub; }
+      finally { window.initPlancheMap = stub; setTimeout(() => { editSigPromptArmed = true; }, 250); }
     }
     return _previewRecord.apply(this, arguments);
   };
@@ -572,9 +649,28 @@
   }
 
   /* =========================================================
-     4. APERÇU A4 MIS À L'ÉCHELLE
+     4. APERÇU A4 MIS À L'ÉCHELLE + DATES EN « jj mois aaaa »
      ========================================================= */
   let fitMode = 'fit', fitRaf = 0, fitWrap = null;
+
+  function formatDatesInPreviewLongFR(root) {
+    if (!root || typeof formatDateLongFR !== 'function') return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      const parent = n.parentElement;
+      if (!parent || parent.closest('.pv-identity-table') || parent.closest('.pv-meta-grid')) continue;
+      if (/\b\d{2}\/\d{2}\/\d{4}\b/.test(n.nodeValue)) nodes.push(n);
+    }
+    nodes.forEach((node) => {
+      node.nodeValue = node.nodeValue.replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (m, d, mo, y) => {
+        const iso = y + '-' + mo + '-' + d;
+        const longStr = formatDateLongFR(iso);
+        return (longStr && longStr.indexOf('[') !== 0) ? longStr : m;
+      });
+    });
+  }
 
   function applyFit() {
     fitRaf = 0;
@@ -640,16 +736,20 @@
   window.renderPVDocument = function (d) {
     const r = _render.apply(this, arguments);
     try {
+      const target = $('#pv-render-target');
+      if (target && d && d.type !== 'planche_photo') {
+        formatDatesInPreviewLongFR(target);
+      }
       if (d && (d.type === 'transport_constat' || d.type === 'transport_interp')) {
         const lbl = (getExtras().corg || '').trim();
         if (lbl !== OLD_CORG) {
-          const w = document.createTreeWalker($('#pv-render-target'), NodeFilter.SHOW_TEXT);
+          const w = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
           const nodes = []; let n;
           while ((n = w.nextNode())) if (n.nodeValue.indexOf(OLD_CORG) >= 0) nodes.push(n);
           nodes.forEach((x) => { x.nodeValue = x.nodeValue.split(OLD_CORG).join(lbl || 'CORG'); });
         }
       }
-    } catch (e) { console.warn('CORG :', e); }
+    } catch (e) { console.warn('Rendu PV :', e); }
     return r;
   };
 
@@ -657,8 +757,6 @@
      5. ARCHIVES : liste en cartes, recherche, filtre, états
      ========================================================= */
   let listQuery = '', listFilter = 'all';
-  const isSigned = (r) => ['signatureDataUrl', 'presentSignatureDataUrl', 'opjSignatureDataUrl', 'w1SignatureDataUrl',
-    'w2SignatureDataUrl', 'tripleOpjSignatureDataUrl'].some((k) => !!r[k]);
 
   function ensureListControls() {
     if ($('#list-controls')) return;
@@ -1100,6 +1198,7 @@
     decorateChrome();
     initPreviewScaling();
     decorateDateTime();
+    bindSignatureClearOnFormEdit();
     initCollapsible();
     buildSettingsExtras();
     initSnippetObserver();
