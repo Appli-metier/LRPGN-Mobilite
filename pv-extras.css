@@ -116,9 +116,12 @@ header.topbar::after {
 
 #view-editor .card, #view-preview .card { overflow: visible; }
 #view-editor .action-bar {
-  position: sticky; bottom: var(--nav-h); z-index: 60;
-  background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(6px);
-  margin: 1rem -1rem -1rem; padding: 0.75rem 1rem; border-radius: 0 0 var(--radius) var(--radius);
+  position: static;
+  background: transparent;
+  backdrop-filter: none;
+  margin: 1rem 0 0;
+  padding: 1rem 0 0;
+  border-radius: 0;
 }
 
 /* Paramétrage : bibliothèque de phrases */
@@ -171,7 +174,7 @@ header.topbar::after {
 
 /* ---------- Notifications (remplacent alert) ---------- */
 #toast-host {
-  position: fixed; left: 0; right: 0; bottom: calc(var(--nav-h) + 76px); z-index: 400;
+  position: fixed; left: 0; right: 0; bottom: calc(var(--nav-h) + 24px); z-index: 400;
   display: flex; flex-direction: column; align-items: center; gap: 0.4rem; pointer-events: none; padding: 0 1rem;
 }
 .toast {
@@ -184,7 +187,7 @@ header.topbar::after {
 
 /* ---------- Aperçu A4 mis à l'échelle ---------- */
 #pv-scale-wrap { width: 100%; position: relative; }
-.preview-bottom-bar { position: sticky; bottom: var(--nav-h); z-index: 60; border-radius: var(--radius); }
+.preview-bottom-bar { position: static; border-radius: var(--radius); }
 
 @media screen and (max-width: 820px) {
   #pv-render-target.pv-paper {
@@ -220,22 +223,25 @@ body.pdf-exporting #pv-scale-wrap { height: auto !important; overflow: visible !
 
   header.topbar { padding-bottom: 0.9rem; }
   .nav-tabs {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 150; flex-wrap: nowrap; gap: 0.5rem;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 150;
+    display: flex !important; flex-wrap: nowrap !important; gap: 0.5rem;
     background: #fff; border-top: 1px solid var(--border);
     padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
     box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.1);
   }
   .nav-tabs button {
-    flex: 1; min-height: 48px; flex-direction: column; justify-content: center; gap: 2px;
+    display: inline-flex !important; visibility: visible !important; opacity: 1 !important;
+    flex: 1 1 0 !important; min-width: 0 !important; min-height: 48px;
+    flex-direction: column; justify-content: center; align-items: center; gap: 2px;
     background: transparent; border: none; color: var(--muted); font-size: 0.72rem; border-radius: 10px;
   }
   .nav-tabs button.active, .nav-tabs button:hover { background: #e4ecf8; color: var(--primary); }
 
-  main.container { padding-bottom: calc(var(--nav-h) + 110px + env(safe-area-inset-bottom)); }
-  #toast-host { bottom: calc(var(--nav-h) + 90px + env(safe-area-inset-bottom)); }
+  main.container { padding-bottom: calc(var(--nav-h) + 32px + env(safe-area-inset-bottom)); }
+  #toast-host { bottom: calc(var(--nav-h) + 20px + env(safe-area-inset-bottom)); }
 
-  #view-editor .action-bar, .preview-bottom-bar { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
-  #view-editor .action-bar .btn { flex: 1 1 auto; }
+  #view-editor .action-bar { flex-direction: column; }
+  #view-editor .action-bar .btn { width: 100%; }
   .preview-bottom-bar > div { width: 100%; }
   .preview-bottom-bar .btn { flex: 1 1 auto; }
 
