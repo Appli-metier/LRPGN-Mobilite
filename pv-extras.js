@@ -3,6 +3,7 @@
    - Contrôle de complétude avant PDF / archivage
    - Verrouillage des PV archivés (réouverture explicite)
    - Confirmation + effacement des signatures lors d'une modification
+   - Ré-extraction directe sans resigner si le PV est déjà signé
    - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
    - Nom de fichier PDF explicite (+ PDF direct si html2pdf présent)
@@ -97,9 +98,21 @@
   }
   window.getTodayISO = function () { return localISO(new Date()); };
 
-  /* ---------- signatures : confirmation & effacement ---------- */
+  /* ---------- signatures : confirmation, restauration & effacement ---------- */
   const isSigned = (r) => !!(r && SIG_KEYS.some((k) => !!r[k]));
   let editSigPromptArmed = true;
+
+  function syncGlobalsFromPV(rec) {
+    if (!rec) return;
+    try {
+      if (rec.signatureDataUrl) window.currentSignatureDataUrl = rec.signatureDataUrl;
+      if (rec.presentSignatureDataUrl) window.currentPresentSignatureDataUrl = rec.presentSignatureDataUrl;
+      if (rec.opjSignatureDataUrl) window.currentOpjSignatureDataUrl = rec.opjSignatureDataUrl;
+      if (rec.w1SignatureDataUrl) window.currentW1SignatureDataUrl = rec.w1SignatureDataUrl;
+      if (rec.w2SignatureDataUrl) window.currentW2SignatureDataUrl = rec.w2SignatureDataUrl;
+      if (rec.tripleOpjSignatureDataUrl) window.currentTripleOpjSignatureDataUrl = rec.tripleOpjSignatureDataUrl;
+    } catch (e) { /* ignore */ }
+  }
 
   function wipeSignaturesForRecord(id) {
     SIG_KEYS.forEach((k) => {
@@ -118,6 +131,7 @@
         localStorage.setItem(STORAGE_RECORDS, JSON.stringify(recs));
       }
     } catch (e) { /* ignore */ }
+    updatePreviewSignatureButtons();
   }
 
   function confirmAndClearSignaturesIfSigned(recOrPv, reason) {
@@ -148,12 +162,91 @@
         if (saved && typeof loadPVIntoEditor === 'function') {
           loadPVIntoEditor(JSON.parse(JSON.stringify(saved)));
           SIG_KEYS.forEach((k) => { currentPV[k] = saved[k] || ''; });
+          syncGlobalsFromPV(saved);
         }
       }
       setTimeout(() => { editSigPromptArmed = true; }, 350);
     };
     form.addEventListener('input', guard, true);
     form.addEventListener('change', guard, true);
+  }
+
+  function extractAlreadySignedPDF() {
+    if (!currentPV || !isSigned(currentPV)) {
+      _openSig.call(window);
+      return;
+    }
+    syncGlobalsFromPV(currentPV);
+    renderPVDocument(currentPV);
+    const planche = currentPV.type === 'planche_photo';
+    const runPrint = () => {
+      const oldTitle = document.title;
+      document.title = pdfName(currentPV);
+      const restore = () => { document.title = oldTitle; window.removeEventListener('afterprint', restore); };
+      window.addEventListener('afterprint', restore);
+      setTimeout(restore, 120000);
+      autosaveSigned();
+      updateLockBanner();
+      setTimeout(() => window.print(), 120);
+    };
+    if (!planche) {
+      requestAnimationFrame(() => {
+        updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
+        runPrint();
+      });
+    } else {
+      runPrint();
+    }
+  }
+
+  function updatePreviewSignatureButtons() {
+    const bar = $('.preview-bottom-bar');
+    if (!bar) return;
+    const groups = $$('div', bar);
+    const rightGroup = groups[groups.length - 1];
+    if (!rightGroup) return;
+
+    let mainBtn = $('#btn-extract-pdf', rightGroup);
+    if (!mainBtn) {
+      mainBtn = $$('button', rightGroup).find((b) => /openSignatureModal/.test(b.getAttribute('onclick') || ''));
+      if (mainBtn) {
+        mainBtn.id = 'btn-extract-pdf';
+        mainBtn.removeAttribute('onclick');
+        mainBtn.addEventListener('click', () => {
+          if (currentPV && isSigned(currentPV)) {
+            runCheck('pdf', extractAlreadySignedPDF);
+          } else {
+            _openSig.call(window);
+          }
+        });
+      }
+    }
+
+    let resignBtn = $('#btn-resign-pdf', rightGroup);
+    const signed = !!(currentPV && isSigned(currentPV));
+
+    if (mainBtn) {
+      mainBtn.textContent = signed ? 'Extraire le PDF (déjà signé)' : 'Signer & extraire en PDF';
+    }
+
+    if (signed) {
+      if (!resignBtn) {
+        resignBtn = document.createElement('button');
+        resignBtn.type = 'button';
+        resignBtn.id = 'btn-resign-pdf';
+        resignBtn.className = 'btn';
+        resignBtn.textContent = 'Resigner';
+        resignBtn.addEventListener('click', () => {
+          if (!confirmAndClearSignaturesIfSigned(currentPV, 'La nouvelle signature')) return;
+          renderPVDocument(currentPV);
+          _openSig.call(window);
+        });
+        rightGroup.insertBefore(resignBtn, mainBtn);
+      }
+      resignBtn.style.display = 'inline-flex';
+    } else if (resignBtn) {
+      resignBtn.style.display = 'none';
+    }
   }
 
   /* =========================================================
@@ -449,6 +542,7 @@
       }
       const b = $('#editor-status-badge');
       if (b) { b.textContent = 'Brouillon (rouvert)'; b.className = 'badge badge-draft'; }
+      updatePreviewSignatureButtons();
     } catch (e) { console.warn('Réouverture :', e); }
   }
 
@@ -488,7 +582,8 @@
       $('#lock-reopen').onclick = () => window.switchView('editor');
     } else {
       b.className = 'no-print lock-banner draft';
-      b.innerHTML = '<span>' + ICON.edit + '<strong>Brouillon</strong> — à archiver une fois relu et complet.</span>';
+      b.innerHTML = '<span>' + ICON.edit + '<strong>Brouillon</strong>' +
+        (isSigned(d) ? ' (signé — extraction directe possible sans resigner)' : ' — à archiver une fois relu et complet') + '.</span>';
     }
     b.style.display = 'flex';
   }
@@ -507,7 +602,13 @@
     const r = _switchView.apply(this, arguments);
     decorateChrome();
     requestAnimationFrame(decorateChrome);
-    if (v === 'preview') { updateLockBanner(); scheduleFit(); setTimeout(scheduleFit, 250); }
+    if (v === 'preview') {
+      if (currentPV) syncGlobalsFromPV(currentPV);
+      updateLockBanner();
+      updatePreviewSignatureButtons();
+      scheduleFit();
+      setTimeout(scheduleFit, 250);
+    }
     return r;
   };
 
@@ -534,11 +635,19 @@
       const stub = window.initPlancheMap;
       window.initPlancheMap = function () {};
       editSigPromptArmed = false;
-      try { loadPVIntoEditor(JSON.parse(JSON.stringify(rec))); }
+      try {
+        loadPVIntoEditor(JSON.parse(JSON.stringify(rec)));
+        SIG_KEYS.forEach((k) => { if (currentPV) currentPV[k] = rec[k] || ''; });
+        syncGlobalsFromPV(rec);
+      }
       catch (e) { console.warn('Chargement du formulaire :', e); }
       finally { window.initPlancheMap = stub; setTimeout(() => { editSigPromptArmed = true; }, 250); }
     }
-    return _previewRecord.apply(this, arguments);
+    const r = _previewRecord.apply(this, arguments);
+    if (currentPV) syncGlobalsFromPV(currentPV);
+    updateLockBanner();
+    updatePreviewSignatureButtons();
+    return r;
   };
 
   const _savePV = window.savePV;
@@ -549,7 +658,7 @@
     }
     if (status === 'final') {
       const self = this, args = arguments;
-      runCheck('archive', () => { _savePV.apply(self, args); stampLock(); updateLockBanner(); });
+      runCheck('archive', () => { _savePV.apply(self, args); stampLock(); updateLockBanner(); updatePreviewSignatureButtons(); });
       return;
     }
     return _savePV.apply(this, arguments);
@@ -588,11 +697,16 @@
     const r = _applyPrint.apply(this, arguments);
     autosaveSigned();
     updateLockBanner();
+    updatePreviewSignatureButtons();
     return r;
   };
 
   const _openSig = window.openSignatureModal;
   window.openSignatureModal = function () {
+    if (currentPV && isSigned(currentPV)) {
+      runCheck('pdf', extractAlreadySignedPDF);
+      return;
+    }
     const self = this, args = arguments;
     runCheck('pdf', () => _openSig.apply(self, args));
   };
@@ -601,7 +715,7 @@
     if (location.protocol === 'file:' || !window.fetch) return;
     fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' }).then((r) => {
       if (!r.ok) return;
-      const target = $$('#signature-modal button').find((b) => /applySignatureAndPrint/.test(b.getAttribute('onclick') || ''));
+      const target = $('#btn-extract-pdf') || $$('#signature-modal button').find((b) => /applySignatureAndPrint/.test(b.getAttribute('onclick') || ''));
       if (!target || $('#btn-direct-pdf')) return;
       const b = document.createElement('button');
       b.type = 'button'; b.id = 'btn-direct-pdf'; b.className = 'btn';
@@ -619,7 +733,8 @@
         s.src = 'vendor/html2pdf.bundle.min.js'; s.onload = res; s.onerror = rej;
         document.head.appendChild(s);
       });
-      persistSignaturesOnCurrentPV();
+      if (currentPV && isSigned(currentPV)) syncGlobalsFromPV(currentPV);
+      else persistSignaturesOnCurrentPV();
       renderPVDocument(currentPV);
       const planche = currentPV.type === 'planche_photo';
       await new Promise((r) => requestAnimationFrame(() => {
@@ -639,12 +754,13 @@
       toast('PDF généré.', 'ok');
     } catch (e) {
       console.error(e);
-      toast('Échec du PDF direct : utilisez « Valider & créer le PDF ».', 'error');
+      toast('Échec du PDF direct : utilisez le bouton d\'extraction PDF.', 'error');
     } finally {
       document.body.classList.remove('pdf-exporting');
       scheduleFit();
       autosaveSigned();
       updateLockBanner();
+      updatePreviewSignatureButtons();
     }
   }
 
@@ -721,6 +837,7 @@
     banner.className = 'no-print lock-banner';
     banner.style.display = 'none';
     $('#view-preview').insertBefore(banner, $('#view-preview').firstChild);
+    updatePreviewSignatureButtons();
   }
 
   const _paginate = window.updatePaginationAndContinuationHeaders;
@@ -734,6 +851,7 @@
 
   const _render = window.renderPVDocument;
   window.renderPVDocument = function (d) {
+    if (d && isSigned(d)) syncGlobalsFromPV(d);
     const r = _render.apply(this, arguments);
     try {
       const target = $('#pv-render-target');
@@ -749,6 +867,7 @@
           nodes.forEach((x) => { x.nodeValue = x.nodeValue.split(OLD_CORG).join(lbl || 'CORG'); });
         }
       }
+      updatePreviewSignatureButtons();
     } catch (e) { console.warn('Rendu PV :', e); }
     return r;
   };
