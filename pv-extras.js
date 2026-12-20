@@ -667,10 +667,10 @@
   window.deleteRecord = function (id) {
     const rec = getAllRecords().find((r) => r.id === id);
     if (!rec) return;
-    if (rec.status === 'final') {
-      const a = prompt('Ce procès-verbal est archivé et verrouillé.\nPour le supprimer définitivement, tapez SUPPRIMER :');
-      if (!a || a.trim().toUpperCase() !== 'SUPPRIMER') return;
-    } else if (!confirm('Supprimer définitivement ce brouillon ?')) return;
+    const msg = rec.status === 'final'
+      ? 'Supprimer définitivement ce procès-verbal archivé ?'
+      : 'Supprimer définitivement ce brouillon ?';
+    if (!confirm(msg)) return;
     localStorage.setItem(STORAGE_RECORDS, JSON.stringify(getAllRecords().filter((r) => r.id !== id)));
     window.renderSavedList();
   };
