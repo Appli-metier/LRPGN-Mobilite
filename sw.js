@@ -3,7 +3,9 @@ const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
-  './logo-lrpgn-mobilite.png'
+  './logo-lrpgn-mobilite.png',
+  './pv-extras.css',
+  './pv-extras.js'
 ];
 
 self.addEventListener('install', (event) => {
