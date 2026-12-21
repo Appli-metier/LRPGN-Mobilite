@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lrpgn-mobilite-v1.1.6';
+const CACHE_NAME = 'lrpgn-mobilite-v1.2.0';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
