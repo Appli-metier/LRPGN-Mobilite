@@ -5,6 +5,8 @@
    - Verrouillage des PV archivés (réouverture explicite)
    - Confirmation + effacement des signatures lors d'une modification
    - Ré-extraction directe sans resigner si le PV est déjà signé
+   - Blocage de l'export si la zone de signature manuscrite est vide
+   - Rappel de transmission dans la modale (non signé) ou à valider (déjà signé)
    - Suppression simple par confirmation OK / Annuler
    - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
@@ -219,9 +221,47 @@
     form.addEventListener('change', guard, true);
   }
 
+  function closeTxReminderModal() {
+    const m = $('#tx-reminder-modal');
+    if (m) m.remove();
+  }
+
+  function showTxReminderThenPrint(runPrint) {
+    closeTxReminderModal();
+    const ov = document.createElement('div');
+    ov.id = 'tx-reminder-modal';
+    ov.className = 'vmodal no-print';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.innerHTML =
+      '<div class="vpanel">' +
+      '<h3>Rappel de transmission</h3>' +
+      '<p class="helper">Privilégiez un canal de transmission sécurisé et chiffré avant tout envoi du procès-verbal.</p>' +
+      '<div class="vbtns">' +
+      '<button type="button" class="btn" data-close>Annuler</button>' +
+      '<button type="button" class="btn btn-primary" data-ack>J\'ai compris</button>' +
+      '</div></div>';
+
+    ov.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (e.target === ov) { closeTxReminderModal(); return; }
+      if (!btn) return;
+      if (btn.hasAttribute('data-close')) {
+        closeTxReminderModal();
+      } else if (btn.hasAttribute('data-ack')) {
+        closeTxReminderModal();
+        runPrint();
+      }
+    });
+
+    document.body.appendChild(ov);
+    const ack = $('[data-ack]', ov);
+    if (ack) ack.focus();
+  }
+
   function extractAlreadySignedPDF() {
     if (!currentPV || !isSigned(currentPV)) {
-      _rawOpenSig.call(window);
+      openUnsignedSignatureModal();
       return;
     }
     syncGlobalsFromPV(currentPV);
@@ -235,16 +275,16 @@
       setTimeout(restore, 120000);
       autosaveSigned();
       updateLockBanner();
-      toast('Rappel : privilégiez un canal de transmission sécurisé et chiffré.', 'ok', 4500);
       setTimeout(() => window.print(), 120);
     };
+    const trigger = () => showTxReminderThenPrint(runPrint);
     if (!planche) {
       requestAnimationFrame(() => {
         updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
-        runPrint();
+        trigger();
       });
     } else {
-      runPrint();
+      trigger();
     }
   }
 
@@ -265,7 +305,7 @@
           if (currentPV && isSigned(currentPV)) {
             runCheck('pdf', extractAlreadySignedPDF);
           } else {
-            _rawOpenSig.call(window);
+            openUnsignedSignatureModal();
           }
         });
       }
@@ -288,7 +328,7 @@
         resignBtn.addEventListener('click', () => {
           if (!confirmAndClearSignaturesIfSigned(currentPV, 'La nouvelle signature')) return;
           renderPVDocument(currentPV);
-          _rawOpenSig.call(window);
+          openUnsignedSignatureModal();
         });
         rightGroup.insertBefore(resignBtn, mainBtn);
       }
@@ -563,7 +603,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeCheckDialog(); closeSnippetSheet(); }
+    if (e.key === 'Escape') { closeCheckDialog(); closeTxReminderModal(); closeSnippetSheet(); }
   });
 
   /* =========================================================
@@ -726,7 +766,7 @@
   };
 
   /* =========================================================
-     3. EXPORT PDF : contrôle systématique + impression classique
+     3. EXPORT PDF : contrôle systématique, signature & rappel
      ========================================================= */
   const _rawOpenSig = window.openSignatureModal;
   const _rawApplyPrint = window.applySignatureAndPrint;
@@ -741,13 +781,61 @@
     return parts.filter(Boolean).join('-').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/-+/g, '-');
   }
 
+  function ensureSignatureReminderUI() {
+    const modal = $('#signature-modal');
+    if (!modal || $('#sig-tx-reminder')) return;
+    const panel = $('div[style*="max-width:600px"]', modal) || modal.firstElementChild;
+    const actionsRow = panel
+      ? $$('div', panel).find((d) => d.querySelector('button[onclick*="applySignatureAndPrint"]'))
+      : null;
+    if (!panel || !actionsRow) return;
+
+    const box = document.createElement('div');
+    box.id = 'sig-tx-reminder';
+    box.className = 'tx-reminder';
+    box.textContent = 'Rappel : privilégiez un canal de transmission sécurisé et chiffré.';
+    panel.insertBefore(box, actionsRow);
+  }
+
+  function isCanvasEmpty(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return true;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) return false;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function hasDrawnSignatureInModal() {
+    const modal = $('#signature-modal');
+    if (!modal) return true;
+    const canvases = $$('canvas', modal);
+    if (!canvases.length) return true;
+    return canvases.some((c) => !isCanvasEmpty(c));
+  }
+
+  function openUnsignedSignatureModal() {
+    _rawOpenSig.call(window);
+    ensureSignatureReminderUI();
+  }
+
   function proceedPrintAfterCheck() {
+    if (!hasDrawnSignatureInModal()) {
+      ensureSignatureReminderUI();
+      toast('Veuillez apposer une signature manuscrite avant de valider l\'export du PDF.', 'error', 4500);
+      return;
+    }
     const oldTitle = document.title;
     document.title = pdfName(currentPV);
     const restore = () => { document.title = oldTitle; window.removeEventListener('afterprint', restore); };
     window.addEventListener('afterprint', restore);
     setTimeout(restore, 120000);
-    toast('Rappel : privilégiez un canal de transmission sécurisé et chiffré.', 'ok', 4500);
     const r = _rawApplyPrint.apply(this, arguments);
     autosaveSigned();
     updateLockBanner();
@@ -773,7 +861,7 @@
       return;
     }
     const self = this, args = arguments;
-    runCheck('pdf', () => _rawOpenSig.apply(self, args));
+    runCheck('pdf', () => openUnsignedSignatureModal.apply(self, args));
   };
 
   /* =========================================================
