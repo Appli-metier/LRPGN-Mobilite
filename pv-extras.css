@@ -1,7 +1,8 @@
 /* =========================================================
    pv-extras.css — Surcouche LRPGN Mobilité
    Charte institutionnelle, états visuels, ergonomie mobile,
-   aperçu A4 mis à l'échelle, fenêtres de contrôle / phrases.
+   aperçu A4 mis à l'échelle, fenêtres de contrôle / phrases,
+   bandeau CNIL & transmission sur l'accueil.
    À charger APRÈS le <style> de index.html.
    ========================================================= */
 
@@ -32,6 +33,34 @@ header.topbar::after {
 .brand { display: flex; flex-direction: column; line-height: 1.15; }
 .brand small { font-weight: 500; font-size: 0.72rem; opacity: 0.8; letter-spacing: 0.2px; margin-top: 2px; }
 .nav-tabs button { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+/* ---------- Bandeau CNIL & transmission (Accueil) ---------- */
+.cnil-notice {
+  border: 1px solid #d4a72c;
+  border-left: 5px solid var(--primary);
+  background: #fff8c5;
+  color: #3b2f00;
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.1rem;
+}
+.cnil-notice h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  color: var(--primary);
+}
+.cnil-notice p {
+  margin: 0 0 0.45rem;
+  font-size: 0.86rem;
+}
+.cnil-notice ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  font-size: 0.84rem;
+}
+.cnil-notice li {
+  margin-bottom: 0.2rem;
+}
 
 /* ---------- Cartes & accueil ---------- */
 .card { border-radius: var(--radius); }
@@ -269,7 +298,7 @@ body.pdf-exporting #pv-scale-wrap { height: auto !important; overflow: visible !
 
 /* ---------- Impression : neutraliser tout ce qui est écran ---------- */
 @media print {
-  #toast-host, .vmodal, .sheet-overlay, #lock-banner, #list-controls { display: none !important; }
+  #toast-host, .vmodal, .sheet-overlay, #lock-banner, #list-controls, .cnil-notice { display: none !important; }
   #pv-scale-wrap { height: auto !important; overflow: visible !important; }
   #pv-render-target { transform: none !important; }
 }
