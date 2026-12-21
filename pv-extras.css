@@ -72,6 +72,18 @@ header.topbar::after {
   margin-top: 0.7rem;
 }
 
+/* ---------- Rappel de transmission (signature / export) ---------- */
+.tx-reminder {
+  margin: 0.75rem 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid #d4a72c;
+  border-left: 4px solid var(--primary);
+  background: #fff8c5;
+  color: #3b2f00;
+  font-size: 0.85rem;
+}
+
 /* ---------- Cartes & accueil ---------- */
 .card { border-radius: var(--radius); }
 .pv-family { margin-bottom: 1.4rem; }
