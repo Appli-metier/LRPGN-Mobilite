@@ -1,11 +1,12 @@
-const CACHE_NAME = 'lrpgn-mobilite-v1.1.3';
+const CACHE_NAME = 'lrpgn-mobilite-v1.1.4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
   './logo-lrpgn-mobilite.png',
   './pv-extras.css',
-  './pv-extras.js'
+  './pv-extras.js', 
+  './pv-crypto-qpdf.js'
 ];
 
 self.addEventListener('install', (event) => {
