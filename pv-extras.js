@@ -131,7 +131,7 @@
         'Ne conservez pas sans motif légitime les actes sur l\'appareil après traitement.</p>' +
         '<ul>' +
         '<li><strong>Durée de conservation :</strong> purgez les brouillons et archives locales dès que l\'export est classé ou versé.</li>' +
-        '<li><strong>Transmission :</strong> privilégiez un canal sécurisé et chiffré ; n\'envoyez jamais le mot de passe par le même canal que le fichier.</li>' +
+        '<li><strong>Transmission :</strong> privilégiez un canal sécurisé et chiffré.</li>' +
         '</ul>' +
         '<div class="cnil-actions"><button type="button" class="btn btn-sm btn-primary" id="btn-cnil-ack">J\'ai compris</button></div>';
 
@@ -235,7 +235,7 @@
       setTimeout(restore, 120000);
       autosaveSigned();
       updateLockBanner();
-      toast('Rappel : utilisez un canal sécurisé et purgez le PV local après classement.', 'ok', 4500);
+      toast('Rappel : privilégiez un canal de transmission sécurisé et chiffré.', 'ok', 4500);
       setTimeout(() => window.print(), 120);
     };
     if (!planche) {
@@ -747,6 +747,7 @@
     const restore = () => { document.title = oldTitle; window.removeEventListener('afterprint', restore); };
     window.addEventListener('afterprint', restore);
     setTimeout(restore, 120000);
+    toast('Rappel : privilégiez un canal de transmission sécurisé et chiffré.', 'ok', 4500);
     const r = _rawApplyPrint.apply(this, arguments);
     autosaveSigned();
     updateLockBanner();
