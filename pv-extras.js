@@ -1,14 +1,14 @@
 /* =========================================================
    pv-extras.js — Surcouche LRPGN Mobilité
-   - Bandeau CNIL & transmission sur la page d'accueil
-   - Contrôle de complétude avant PDF / archivage
+   - Bandeau CNIL & transmission sur la page d'accueil (+ "J'ai compris")
+   - Contrôle de complétude avant PDF / archivage (1re exportation incluse)
    - Verrouillage des PV archivés (réouverture explicite)
    - Confirmation + effacement des signatures lors d'une modification
    - Ré-extraction directe sans resigner si le PV est déjà signé
    - Suppression simple par confirmation OK / Annuler
    - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
-   - Nom de fichier PDF explicite (+ PDF direct & chiffrement optionnel)
+   - Nom de fichier PDF explicite (+ PDF direct & chiffrement pdf-lib optionnel)
    - Aperçu A4 mis à l'échelle, liste d'archives, ergonomie mobile
    - Correctifs (date locale, coquille, CORG paramétrable, état d'aperçu)
    À charger APRÈS le <script> principal de index.html.
@@ -43,6 +43,7 @@
 
   const KEY_EXTRAS = 'gnd_pv_extras_v1';
   const KEY_SNIP = 'gnd_pv_snippets_v1';
+  const KEY_CNIL_ACK = 'gnd_pv_cnil_ack_v1';
   const DEFAULT_EXTRAS = { corg: 'CORG de LA ROCHE SUR YON' };
   const OLD_CORG = 'CORG de LA ROCHE SUR YON';
   const SIG_KEYS = [
@@ -101,26 +102,50 @@
   window.getTodayISO = function () { return localISO(new Date()); };
 
   /* ---------- bandeau CNIL & transmission (Accueil) ---------- */
+  function placeCnilNotice(box, ack) {
+    const home = $('#view-home');
+    if (!home || !box) return;
+    const btn = $('.cnil-actions', box);
+    if (ack) {
+      box.classList.add('ack');
+      if (btn) btn.remove();
+      home.appendChild(box);
+    } else {
+      const firstCard = $('.card', home);
+      if (firstCard) firstCard.insertBefore(box, firstCard.firstChild);
+    }
+  }
+
   function renderCnilNotice() {
     const home = $('#view-home');
-    if (!home || $('#cnil-home-notice')) return;
-    const firstCard = $('.card', home);
-    if (!firstCard) return;
+    if (!home) return;
+    let ack = false;
+    try { ack = localStorage.getItem(KEY_CNIL_ACK) === '1'; } catch (e) { /* ignore */ }
 
-    const box = document.createElement('div');
-    box.id = 'cnil-home-notice';
-    box.className = 'cnil-notice no-print';
-    box.innerHTML =
-      '<h3>Conservation des données (principes CNIL) &amp; transmission</h3>' +
-      '<p>Les procès-verbaux et pièces restent stockés localement sur ce terminal. ' +
-      'Ne conservez pas sans motif légitime les actes sur l\'appareil après traitement.</p>' +
-      '<ul>' +
-      '<li><strong>Durée de conservation :</strong> purgez les brouillons et archives locales dès que l\'export est classé ou versé.</li>' +
-      '<li><strong>Transmission :</strong> privilégiez un canal sécurisé et chiffré ; n\'envoyez jamais le mot de passe par le même canal que le fichier.</li>' +
-      '<li><strong>Limite PDF :</strong> l\'impression navigateur (<code>window.print()</code>) ne chiffre pas le PDF ; utilisez l\'export direct chiffré si disponible ou un outil dédié.</li>' +
-      '</ul>';
+    let box = $('#cnil-home-notice');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'cnil-home-notice';
+      box.className = 'cnil-notice no-print';
+      box.innerHTML =
+        '<h3>Conservation des données (principes CNIL) &amp; transmission</h3>' +
+        '<p>Les procès-verbaux et pièces restent stockés localement sur ce terminal. ' +
+        'Ne conservez pas sans motif légitime les actes sur l\'appareil après traitement.</p>' +
+        '<ul>' +
+        '<li><strong>Durée de conservation :</strong> purgez les brouillons et archives locales dès que l\'export est classé ou versé.</li>' +
+        '<li><strong>Transmission :</strong> privilégiez un canal sécurisé et chiffré ; n\'envoyez jamais le mot de passe par le même canal que le fichier.</li>' +
+        '</ul>' +
+        '<div class="cnil-actions"><button type="button" class="btn btn-sm btn-primary" id="btn-cnil-ack">J\'ai compris</button></div>';
 
-    firstCard.insertBefore(box, firstCard.firstChild);
+      const ackBtn = $('#btn-cnil-ack', box);
+      if (ackBtn) {
+        ackBtn.addEventListener('click', () => {
+          try { localStorage.setItem(KEY_CNIL_ACK, '1'); } catch (e) { /* ignore */ }
+          placeCnilNotice(box, true);
+        });
+      }
+    }
+    placeCnilNotice(box, ack);
   }
 
   /* ---------- signatures : confirmation, restauration & effacement ---------- */
@@ -198,7 +223,7 @@
 
   function extractAlreadySignedPDF() {
     if (!currentPV || !isSigned(currentPV)) {
-      _openSig.call(window);
+      openUnsignedSignatureModal();
       return;
     }
     syncGlobalsFromPV(currentPV);
@@ -242,7 +267,7 @@
           if (currentPV && isSigned(currentPV)) {
             runCheck('pdf', extractAlreadySignedPDF);
           } else {
-            _openSig.call(window);
+            openUnsignedSignatureModal();
           }
         });
       }
@@ -265,7 +290,7 @@
         resignBtn.addEventListener('click', () => {
           if (!confirmAndClearSignaturesIfSigned(currentPV, 'La nouvelle signature')) return;
           renderPVDocument(currentPV);
-          _openSig.call(window);
+          openUnsignedSignatureModal();
         });
         rightGroup.insertBefore(resignBtn, mainBtn);
       }
@@ -628,6 +653,7 @@
     const r = _switchView.apply(this, arguments);
     decorateChrome();
     requestAnimationFrame(decorateChrome);
+    if (v === 'home') renderCnilNotice();
     if (v === 'preview') {
       if (currentPV) syncGlobalsFromPV(currentPV);
       updateLockBanner();
@@ -702,9 +728,17 @@
   };
 
   /* =========================================================
-     3. EXPORT PDF : nom de fichier + option chiffrement direct
+     3. EXPORT PDF : contrôle systématique + chiffrement local
      ========================================================= */
-  let html2PdfAvailable = false;
+  const _rawOpenSig = window.openSignatureModal;
+  const _rawApplyPrint = window.applySignatureAndPrint;
+  let bypassPdfCheckOnce = false;
+
+  function openUnsignedSignatureModal() {
+    _rawOpenSig.call(window);
+    ensurePdfCryptoUI();
+    resetPdfCryptoInputs();
+  }
 
   function pdfName(d) {
     d = d || {};
@@ -719,7 +753,7 @@
     const modal = $('#signature-modal');
     if (!modal || $('#pdf-crypto-box')) return;
     const panel = $('div[style*="max-width:600px"]', modal);
-    const actionsRow = $$('div', panel).find((d) => d.querySelector('button[onclick*="applySignatureAndPrint"]'));
+    const actionsRow = panel ? $$('div', panel).find((d) => d.querySelector('button[onclick*="applySignatureAndPrint"]')) : null;
     if (!panel || !actionsRow) return;
 
     const box = document.createElement('div');
@@ -736,7 +770,7 @@
       '<div id="pdf-crypto-rec" class="pdf-crypto-rec safe">Canal sécurisé sélectionné : le chiffrement du PDF reste optionnel.</div>' +
       '<label class="pdf-crypto-check">' +
       '<input type="checkbox" id="pdf-crypto-enable">' +
-      '<span>Chiffrer le PDF (optionnel — export direct)</span>' +
+      '<span>Chiffrer le PDF (optionnel — nécessite vendor/pdf-lib.min.js)</span>' +
       '</label>' +
       '<div id="pdf-crypto-fields" class="pdf-crypto-fields">' +
       '<div class="form-group"><label for="pdf-pwd">Mot de passe PDF</label>' +
@@ -789,8 +823,102 @@
     }
   }
 
-  const _applyPrint = window.applySignatureAndPrint;
-  window.applySignatureAndPrint = function () {
+  async function loadVendorScript(src) {
+    if (location.protocol === 'file:') throw new Error('file_protocol');
+    const res = await fetch(src, { method: 'HEAD' });
+    if (!res.ok) throw new Error('missing_' + src);
+    await new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-vendor="' + src + '"]');
+      if (existing) return resolve();
+      const s = document.createElement('script');
+      s.src = src;
+      s.dataset.vendor = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function encryptPdfBytesWithPdfLib(bytes, password) {
+    const PDFLib = window.PDFLib;
+    if (!PDFLib || !PDFLib.PDFDocument) return null;
+    return PDFLib.PDFDocument.load(bytes).then((doc) => {
+      if (typeof doc.encrypt === 'function') {
+        doc.encrypt({
+          userPassword: password,
+          ownerPassword: password + '_owner',
+          permissions: { printing: 'lowResolution', modifying: false, copying: false, annotating: false }
+        });
+        return doc.save();
+      }
+      return null;
+    });
+  }
+
+  async function directEncryptedPdf(password) {
+    try {
+      await loadVendorScript('vendor/html2pdf.bundle.min.js');
+      await loadVendorScript('vendor/pdf-lib.min.js').catch(() => {});
+
+      if (currentPV && isSigned(currentPV)) syncGlobalsFromPV(currentPV);
+      else persistSignaturesOnCurrentPV();
+
+      renderPVDocument(currentPV);
+      const planche = currentPV.type === 'planche_photo';
+      await new Promise((r) => requestAnimationFrame(() => {
+        if (!planche) updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
+        r();
+      }));
+
+      if (typeof closeSignatureModal === 'function') closeSignatureModal();
+      document.body.classList.add('pdf-exporting');
+
+      const pagebreak = { mode: ['css', 'legacy'], before: '.pv-continuation-header',
+        avoid: ['.pv-seized-entry', '.pv-photo-item', '.pv-bandeau-group', '.pv-signature', '.pv-dual-signatures', '.pv-triple-signatures', '.pv-identity-table'] };
+      if (planche) pagebreak.after = '.pl-sheet';
+
+      const worker = window.html2pdf().set({
+        margin: 0,
+        filename: pdfName(currentPV) + '-chiffre.pdf',
+        image: { type: 'jpeg', quality: 0.95 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: pagebreak
+      }).from($('#pv-render-target'));
+
+      const rawArrayBuffer = await worker.outputPdf('arraybuffer');
+      const encryptedBytes = await encryptPdfBytesWithPdfLib(rawArrayBuffer, password);
+
+      if (!encryptedBytes) {
+        toast('Chiffrement PDF indisponible : ajoutez vendor/pdf-lib.min.js (avec support encrypt) ou utilisez un outil dédié.', 'error', 6000);
+        return;
+      }
+
+      const blob = new Blob([encryptedBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = pdfName(currentPV) + '-chiffre.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      toast('PDF chiffré généré. Ne transmettez jamais le mot de passe par le même canal.', 'ok', 4500);
+    } catch (e) {
+      console.error('Chiffrement PDF :', e);
+      toast('Chiffrement impossible en local : décochez le chiffrement pour utiliser l\'impression puis un outil dédié.', 'error', 5500);
+    } finally {
+      password = '';
+      document.body.classList.remove('pdf-exporting');
+      scheduleFit();
+      autosaveSigned();
+      updateLockBanner();
+      updatePreviewSignatureButtons();
+    }
+  }
+
+  function proceedPrintAfterCheck() {
     ensurePdfCryptoUI();
     const chk = $('#pdf-crypto-enable');
     const p1 = $('#pdf-pwd');
@@ -802,13 +930,9 @@
       const conf = (p2 && p2.value) || '';
       if (!pwd) { toast('Saisissez un mot de passe pour chiffrer le PDF.', 'error'); return; }
       if (pwd !== conf) { toast('Les deux mots de passe ne correspondent pas.', 'error'); return; }
-      if (!html2PdfAvailable) {
-        toast('Export direct indisponible (vendor/html2pdf.bundle.min.js absent) : utilisez l\'impression puis un outil de chiffrement.', 'error', 5000);
-        return;
-      }
-      directPdf(pwd);
       if (p1) p1.value = '';
       if (p2) p2.value = '';
+      directEncryptedPdf(pwd);
       return;
     }
 
@@ -817,14 +941,25 @@
     const restore = () => { document.title = oldTitle; window.removeEventListener('afterprint', restore); };
     window.addEventListener('afterprint', restore);
     setTimeout(restore, 120000);
-    const r = _applyPrint.apply(this, arguments);
+    const r = _rawApplyPrint.apply(this, arguments);
     autosaveSigned();
     updateLockBanner();
     updatePreviewSignatureButtons();
     return r;
+  }
+
+  window.applySignatureAndPrint = function () {
+    if (bypassPdfCheckOnce) {
+      bypassPdfCheckOnce = false;
+      return proceedPrintAfterCheck.apply(this, arguments);
+    }
+    const self = this, args = arguments;
+    runCheck('pdf', () => {
+      bypassPdfCheckOnce = true;
+      proceedPrintAfterCheck.apply(self, args);
+    });
   };
 
-  const _openSig = window.openSignatureModal;
   window.openSignatureModal = function () {
     if (currentPV && isSigned(currentPV)) {
       runCheck('pdf', extractAlreadySignedPDF);
@@ -832,7 +967,7 @@
     }
     const self = this, args = arguments;
     runCheck('pdf', () => {
-      _openSig.apply(self, args);
+      _rawOpenSig.apply(self, args);
       ensurePdfCryptoUI();
       resetPdfCryptoInputs();
     });
@@ -841,74 +976,20 @@
   function detectHtml2Pdf() {
     const hint = $('#pdf-crypto-hint');
     if (location.protocol === 'file:' || !window.fetch) {
-      if (hint) hint.textContent = 'Export direct chiffré indisponible en file:// : utilisez l\'impression puis un outil de chiffrement.';
+      if (hint) hint.textContent = 'Chiffrement direct indisponible en file:// : utilisez l\'impression puis un outil dédié.';
       return;
     }
-    fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' }).then((r) => {
-      html2PdfAvailable = !!r.ok;
-      const h = $('#pdf-crypto-hint');
-      if (h) {
-        h.textContent = html2PdfAvailable
-          ? 'Export direct chiffré disponible (jsPDF). Ne transmettez jamais le mot de passe par le même canal.'
-          : 'L\'impression navigateur (window.print) ne chiffre pas le PDF ; ajoutez vendor/html2pdf.bundle.min.js pour l\'export direct.';
+    Promise.all([
+      fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' }).then((r) => r.ok).catch(() => false),
+      fetch('vendor/pdf-lib.min.js', { method: 'HEAD' }).then((r) => r.ok).catch(() => false)
+    ]).then(([hasH, hasP]) => {
+      if (!hint) return;
+      if (hasH && hasP) {
+        hint.textContent = 'Export chiffré local prêt. Ne transmettez jamais le mot de passe par le même canal.';
+      } else {
+        hint.textContent = 'Pour le chiffrement direct, hébergez vendor/html2pdf.bundle.min.js et vendor/pdf-lib.min.js ; sinon utilisez l\'impression.';
       }
-    }).catch(() => {});
-  }
-
-  async function directPdf(password) {
-    try {
-      await new Promise((res, rej) => {
-        if (window.html2pdf) return res();
-        const s = document.createElement('script');
-        s.src = 'vendor/html2pdf.bundle.min.js'; s.onload = res; s.onerror = rej;
-        document.head.appendChild(s);
-      });
-      if (currentPV && isSigned(currentPV)) syncGlobalsFromPV(currentPV);
-      else persistSignaturesOnCurrentPV();
-      renderPVDocument(currentPV);
-      const planche = currentPV.type === 'planche_photo';
-      await new Promise((r) => requestAnimationFrame(() => {
-        if (!planche) updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
-        r();
-      }));
-      closeSignatureModal();
-      document.body.classList.add('pdf-exporting');
-
-      const jsPDFOpts = { unit: 'mm', format: 'a4', orientation: 'portrait' };
-      const cleanPwd = String(password || '');
-      if (cleanPwd) {
-        jsPDFOpts.encryption = {
-          userPassword: cleanPwd,
-          ownerPassword: cleanPwd + '_owner',
-          userPermissions: ['print']
-        };
-      }
-
-      const pagebreak = { mode: ['css', 'legacy'], before: '.pv-continuation-header',
-        avoid: ['.pv-seized-entry', '.pv-photo-item', '.pv-bandeau-group', '.pv-signature', '.pv-dual-signatures', '.pv-triple-signatures', '.pv-identity-table'] };
-      if (planche) pagebreak.after = '.pl-sheet';
-      await window.html2pdf().set({
-        margin: 0,
-        filename: pdfName(currentPV) + (cleanPwd ? '-chiffre' : '') + '.pdf',
-        image: { type: 'jpeg', quality: 0.95 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-        jsPDF: jsPDFOpts,
-        pagebreak: pagebreak
-      }).from($('#pv-render-target')).save();
-      toast(cleanPwd
-        ? 'PDF chiffré généré. Ne transmettez jamais le mot de passe par le même canal.'
-        : 'PDF généré.', 'ok', 4500);
-    } catch (e) {
-      console.error(e);
-      toast('Échec du PDF direct : décochez le chiffrement pour utiliser l\'impression.', 'error');
-    } finally {
-      password = '';
-      document.body.classList.remove('pdf-exporting');
-      scheduleFit();
-      autosaveSigned();
-      updateLockBanner();
-      updatePreviewSignatureButtons();
-    }
+    });
   }
 
   /* =========================================================
