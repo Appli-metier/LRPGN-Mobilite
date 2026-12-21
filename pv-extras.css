@@ -44,6 +44,11 @@ header.topbar::after {
   padding: 0.85rem 1rem;
   margin-bottom: 1.1rem;
 }
+.cnil-notice.ack {
+  margin-top: 1.1rem;
+  margin-bottom: 0;
+  opacity: 0.92;
+}
 .cnil-notice h3 {
   margin: 0 0 0.35rem;
   font-size: 0.95rem;
@@ -60,6 +65,11 @@ header.topbar::after {
 }
 .cnil-notice li {
   margin-bottom: 0.2rem;
+}
+.cnil-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.7rem;
 }
 
 /* ---------- Options de chiffrement PDF dans la modale ---------- */
