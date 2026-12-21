@@ -1,9 +1,11 @@
 /* =========================================================
    pv-extras.js — Surcouche LRPGN Mobilité
+   - Bandeau CNIL & transmission sur la page d'accueil
    - Contrôle de complétude avant PDF / archivage
    - Verrouillage des PV archivés (réouverture explicite)
    - Confirmation + effacement des signatures lors d'une modification
    - Ré-extraction directe sans resigner si le PV est déjà signé
+   - Suppression simple par confirmation OK / Annuler
    - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
    - Nom de fichier PDF explicite (+ PDF direct si html2pdf présent)
@@ -98,6 +100,29 @@
   }
   window.getTodayISO = function () { return localISO(new Date()); };
 
+  /* ---------- bandeau CNIL & transmission (Accueil) ---------- */
+  function renderCnilNotice() {
+    const home = $('#view-home');
+    if (!home || $('#cnil-home-notice')) return;
+    const firstCard = $('.card', home);
+    if (!firstCard) return;
+
+    const box = document.createElement('div');
+    box.id = 'cnil-home-notice';
+    box.className = 'cnil-notice no-print';
+    box.innerHTML =
+      '<h3>Conservation des données (principes CNIL) &amp; transmission</h3>' +
+      '<p>Les procès-verbaux et pièces restent stockés localement sur ce terminal. ' +
+      'Ne conservez pas sans motif légitime les actes sur l\'appareil après traitement.</p>' +
+      '<ul>' +
+      '<li><strong>Durée de conservation :</strong> purgez les brouillons et archives locales dès que l\'export est classé ou versé.</li>' +
+      '<li><strong>Transmission :</strong> privilégiez un canal sécurisé et chiffré ; n\'envoyez jamais le mot de passe par le même canal que le fichier.</li>' +
+      '<li><strong>Limite PDF :</strong> l\'impression navigateur (<code>window.print()</code>) ne chiffre pas le PDF ; appliquez un chiffrement dédié si requis.</li>' +
+      '</ul>';
+
+    firstCard.insertBefore(box, firstCard.firstChild);
+  }
+
   /* ---------- signatures : confirmation, restauration & effacement ---------- */
   const isSigned = (r) => !!(r && SIG_KEYS.some((k) => !!r[k]));
   let editSigPromptArmed = true;
@@ -187,6 +212,7 @@
       setTimeout(restore, 120000);
       autosaveSigned();
       updateLockBanner();
+      toast('Rappel : utilisez un canal sécurisé et purgez le PV local après classement.', 'ok', 4500);
       setTimeout(() => window.print(), 120);
     };
     if (!planche) {
@@ -751,7 +777,7 @@
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: pagebreak
       }).from($('#pv-render-target')).save();
-      toast('PDF généré.', 'ok');
+      toast('PDF généré. Utilisez un canal sécurisé et purgez le PV local après classement.', 'ok', 4500);
     } catch (e) {
       console.error(e);
       toast('Échec du PDF direct : utilisez le bouton d\'extraction PDF.', 'error');
@@ -1314,6 +1340,7 @@
   function init() {
     fixTypos();
     restructureHome();
+    renderCnilNotice();
     decorateChrome();
     initPreviewScaling();
     decorateDateTime();
