@@ -2,7 +2,7 @@
    pv-extras.css — Surcouche LRPGN Mobilité
    Charte institutionnelle, états visuels, ergonomie mobile,
    aperçu A4 mis à l'échelle, fenêtres de contrôle / phrases,
-   bandeau CNIL & transmission sur l'accueil, modes PDF.
+   bandeau CNIL & transmission sur l'accueil.
    À charger APRÈS le <style> de index.html.
    ========================================================= */
 
@@ -70,70 +70,6 @@ header.topbar::after {
   display: flex;
   justify-content: flex-end;
   margin-top: 0.7rem;
-}
-
-/* ---------- Modes d'extraction & chiffrement PDF ---------- */
-.pdf-crypto-box {
-  margin-top: 0.9rem;
-  padding: 0.8rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #f8fafc;
-}
-.pdf-crypto-box .form-group { margin-bottom: 0.65rem; }
-.pdf-crypto-box .form-group:last-child { margin-bottom: 0; }
-.pdf-mode-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem;
-  margin: 0.45rem 0 0.7rem;
-}
-.pdf-mode-card {
-  border: 1.5px solid var(--border);
-  border-radius: 8px;
-  padding: 0.7rem 0.8rem;
-  background: #fff;
-  text-align: left;
-  cursor: pointer;
-}
-.pdf-mode-card.active {
-  border-color: var(--primary);
-  background: #eef4fc;
-}
-.pdf-mode-card strong {
-  display: block;
-  color: var(--primary);
-  font-size: 0.92rem;
-}
-.pdf-mode-card span {
-  display: block;
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-top: 0.2rem;
-}
-.pdf-crypto-rec {
-  margin: 0.35rem 0 0.65rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: 6px;
-  font-size: 0.82rem;
-  border: 1px solid #d4a72c;
-  background: #fff8c5;
-  color: #3b2f00;
-}
-.pdf-crypto-rec.safe {
-  border-color: #4ac26b;
-  background: #dafbe1;
-  color: #0f5323;
-}
-.pdf-crypto-fields { display: none; }
-.pdf-crypto-fields.open { display: block; }
-.pdf-crypto-hint {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-top: 0.45rem;
-}
-@media (max-width: 540px) {
-  .pdf-mode-grid { grid-template-columns: 1fr; }
 }
 
 /* ---------- Cartes & accueil ---------- */
@@ -315,7 +251,7 @@ body.pdf-exporting #pv-scale-wrap { height: auto !important; overflow: visible !
   :root { --nav-h: 62px; }
 
   input[type="text"], input[type="date"], input[type="time"], input[type="number"],
-  input[type="password"], input[type="search"], select, textarea { font-size: 16px !important; min-height: 44px; }
+  input[type="search"], select, textarea { font-size: 16px !important; min-height: 44px; }
   textarea { min-height: 96px; }
   .btn { min-height: 44px; }
   .btn-sm { min-height: 40px; }
