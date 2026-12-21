@@ -8,11 +8,11 @@
    - Suppression simple par confirmation OK / Annuler
    - Dates éditées sur le PV au format « jj mois aaaa »
    - Bibliothèque de phrases types personnalisables
-   - Nom de fichier PDF explicite (+ PDF direct & chiffrement pdf-lib optionnel)
+   - Nom de fichier PDF explicite + double choix :
+     * Export classique (boîte d'impression window.print)
+     * Export sécurisé (mot de passe + adaptateur local window.__pvEncryptPdf)
    - Aperçu A4 mis à l'échelle, liste d'archives, ergonomie mobile
-   - Correctifs (date locale, coquille, CORG paramétrable, état d'aperçu)
    À charger APRÈS le <script> principal de index.html.
-   Aucune requête réseau n'est émise par ce fichier.
    ========================================================= */
 (function () {
   'use strict';
@@ -728,16 +728,17 @@
   };
 
   /* =========================================================
-     3. EXPORT PDF : contrôle systématique + chiffrement local
+     3. EXPORT PDF : contrôle systématique + double choix
      ========================================================= */
   const _rawOpenSig = window.openSignatureModal;
   const _rawApplyPrint = window.applySignatureAndPrint;
+  let exportMode = 'classic'; // 'classic' | 'secure'
   let bypassPdfCheckOnce = false;
 
   function openUnsignedSignatureModal() {
     _rawOpenSig.call(window);
-    ensurePdfCryptoUI();
-    resetPdfCryptoInputs();
+    ensureExportChoiceUI();
+    resetExportChoiceUI();
   }
 
   function pdfName(d) {
@@ -749,15 +750,28 @@
     return parts.filter(Boolean).join('-').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/-+/g, '-');
   }
 
-  function ensurePdfCryptoUI() {
+  function setExportMode(mode) {
+    exportMode = mode === 'secure' ? 'secure' : 'classic';
+    const box = $('#pdf-mode-box');
+    if (!box) return;
+    $$('.pdf-mode-card', box).forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mode === exportMode);
+    });
+    const fields = $('#pdf-secure-fields', box);
+    if (fields) fields.classList.toggle('open', exportMode === 'secure');
+  }
+
+  function ensureExportChoiceUI() {
     const modal = $('#signature-modal');
-    if (!modal || $('#pdf-crypto-box')) return;
+    if (!modal || $('#pdf-mode-box')) return;
     const panel = $('div[style*="max-width:600px"]', modal);
-    const actionsRow = panel ? $$('div', panel).find((d) => d.querySelector('button[onclick*="applySignatureAndPrint"]')) : null;
+    const actionsRow = panel
+      ? $$('div', panel).find((d) => d.querySelector('button[onclick*="applySignatureAndPrint"]'))
+      : null;
     if (!panel || !actionsRow) return;
 
     const box = document.createElement('div');
-    box.id = 'pdf-crypto-box';
+    box.id = 'pdf-mode-box';
     box.className = 'pdf-crypto-box';
     box.innerHTML =
       '<div class="form-group">' +
@@ -767,172 +781,181 @@
       '<option value="external">Messagerie externe / transfert hors réseau sécurisé</option>' +
       '</select>' +
       '</div>' +
-      '<div id="pdf-crypto-rec" class="pdf-crypto-rec safe">Canal sécurisé sélectionné : le chiffrement du PDF reste optionnel.</div>' +
-      '<label class="pdf-crypto-check">' +
-      '<input type="checkbox" id="pdf-crypto-enable">' +
-      '<span>Chiffrer le PDF (optionnel — nécessite vendor/pdf-lib.min.js)</span>' +
-      '</label>' +
-      '<div id="pdf-crypto-fields" class="pdf-crypto-fields">' +
-      '<div class="form-group"><label for="pdf-pwd">Mot de passe PDF</label>' +
-      '<input type="password" id="pdf-pwd" autocomplete="new-password" placeholder="Saisir un mot de passe"></div>' +
+      '<div id="pdf-crypto-rec" class="pdf-crypto-rec safe">Canal sécurisé sélectionné : l\'export classique suffit, ou choisissez l\'export sécurisé.</div>' +
+      '<label style="display:block;margin-bottom:0.25rem;">Mode d\'extraction du PDF</label>' +
+      '<div class="pdf-mode-grid">' +
+      '<button type="button" class="pdf-mode-card active" data-mode="classic">' +
+      '<strong>Export classique</strong>' +
+      '<span>Boîte d\'impression (PDF non chiffré)</span>' +
+      '</button>' +
+      '<button type="button" class="pdf-mode-card" data-mode="secure">' +
+      '<strong>Export sécurisé</strong>' +
+      '<span>Fichier .pdf protégé par mot de passe</span>' +
+      '</button>' +
+      '</div>' +
+      '<div id="pdf-secure-fields" class="pdf-crypto-fields">' +
+      '<div class="form-group"><label for="pdf-pwd">Mot de passe d\'ouverture</label>' +
+      '<input type="password" id="pdf-pwd" autocomplete="new-password" placeholder="Mot de passe requis"></div>' +
       '<div class="form-group"><label for="pdf-pwd-confirm">Confirmer le mot de passe</label>' +
       '<input type="password" id="pdf-pwd-confirm" autocomplete="new-password" placeholder="Confirmer le mot de passe"></div>' +
       '</div>' +
-      '<div id="pdf-crypto-hint" class="pdf-crypto-hint">L\'impression navigateur (window.print) ne chiffre pas le PDF. Ne transmettez jamais le mot de passe par le même canal.</div>';
+      '<div id="pdf-crypto-hint" class="pdf-crypto-hint">Transmettez le mot de passe par un canal distinct de celui du fichier.</div>';
 
     panel.insertBefore(box, actionsRow);
 
     const sel = $('#pdf-channel', box);
     const rec = $('#pdf-crypto-rec', box);
-    const chk = $('#pdf-crypto-enable', box);
-    const fields = $('#pdf-crypto-fields', box);
+    let userPickedMode = false;
 
-    const syncCryptoState = () => {
+    const syncRec = () => {
       const ext = sel.value === 'external';
       rec.className = 'pdf-crypto-rec ' + (ext ? '' : 'safe');
       rec.textContent = ext
-        ? 'Recommandation : activez le chiffrement du PDF avant envoi hors réseau sécurisé et transmettez le mot de passe par un canal distinct.'
-        : 'Canal sécurisé sélectionné : le chiffrement du PDF reste optionnel.';
-      if (ext && !chk.dataset.userTouched) chk.checked = true;
-      fields.classList.toggle('open', chk.checked);
+        ? 'Recommandation : privilégiez l\'export sécurisé avant envoi hors réseau sécurisé et transmettez le mot de passe par un autre canal.'
+        : 'Canal sécurisé sélectionné : l\'export classique suffit, ou choisissez l\'export sécurisé.';
+      if (ext && !userPickedMode) setExportMode('secure');
     };
 
-    sel.addEventListener('change', syncCryptoState);
-    chk.addEventListener('change', () => {
-      chk.dataset.userTouched = '1';
-      fields.classList.toggle('open', chk.checked);
+    sel.addEventListener('change', syncRec);
+    box.addEventListener('click', (e) => {
+      const btn = e.target.closest('.pdf-mode-card');
+      if (!btn) return;
+      userPickedMode = true;
+      setExportMode(btn.dataset.mode);
     });
-    syncCryptoState();
+
+    const submitBtn = $$('button', actionsRow).find((b) => /applySignatureAndPrint/.test(b.getAttribute('onclick') || ''));
+    if (submitBtn) submitBtn.textContent = 'Valider & extraire';
+    syncRec();
+    updateCryptoHint();
   }
 
-  function resetPdfCryptoInputs() {
+  function resetExportChoiceUI() {
+    setExportMode('classic');
     const sel = $('#pdf-channel');
-    const chk = $('#pdf-crypto-enable');
     const p1 = $('#pdf-pwd');
     const p2 = $('#pdf-pwd-confirm');
     if (sel) sel.value = 'secure';
-    if (chk) { chk.dataset.userTouched = ''; chk.checked = false; }
     if (p1) p1.value = '';
     if (p2) p2.value = '';
-    const fields = $('#pdf-crypto-fields');
-    if (fields) fields.classList.remove('open');
     const rec = $('#pdf-crypto-rec');
     if (rec) {
       rec.className = 'pdf-crypto-rec safe';
-      rec.textContent = 'Canal sécurisé sélectionné : le chiffrement du PDF reste optionnel.';
+      rec.textContent = 'Canal sécurisé sélectionné : l\'export classique suffit, ou choisissez l\'export sécurisé.';
     }
   }
 
-  async function loadVendorScript(src) {
-    if (location.protocol === 'file:') throw new Error('file_protocol');
-    const res = await fetch(src, { method: 'HEAD' });
-    if (!res.ok) throw new Error('missing_' + src);
-    await new Promise((resolve, reject) => {
-      const existing = document.querySelector('script[data-vendor="' + src + '"]');
-      if (existing) return resolve();
-      const s = document.createElement('script');
-      s.src = src;
-      s.dataset.vendor = src;
-      s.onload = resolve;
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
-  }
+  async function buildRawPdfArrayBuffer() {
+    if (location.protocol === 'file:' || !window.fetch) {
+      throw new Error('file_protocol');
+    }
+    const res = await fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' });
+    if (!res.ok) throw new Error('missing_html2pdf');
 
-  function encryptPdfBytesWithPdfLib(bytes, password) {
-    const PDFLib = window.PDFLib;
-    if (!PDFLib || !PDFLib.PDFDocument) return null;
-    return PDFLib.PDFDocument.load(bytes).then((doc) => {
-      if (typeof doc.encrypt === 'function') {
-        doc.encrypt({
-          userPassword: password,
-          ownerPassword: password + '_owner',
-          permissions: { printing: 'lowResolution', modifying: false, copying: false, annotating: false }
-        });
-        return doc.save();
+    if (!window.html2pdf) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'vendor/html2pdf.bundle.min.js';
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    if (currentPV && isSigned(currentPV)) syncGlobalsFromPV(currentPV);
+    else persistSignaturesOnCurrentPV();
+
+    renderPVDocument(currentPV);
+    const planche = currentPV.type === 'planche_photo';
+    await new Promise((r) => requestAnimationFrame(() => {
+      if (!planche) {
+        updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
       }
-      return null;
-    });
-  }
+      r();
+    }));
 
-  async function directEncryptedPdf(password) {
+    document.body.classList.add('pdf-exporting');
     try {
-      await loadVendorScript('vendor/html2pdf.bundle.min.js');
-      await loadVendorScript('vendor/pdf-lib.min.js').catch(() => {});
-
-      if (currentPV && isSigned(currentPV)) syncGlobalsFromPV(currentPV);
-      else persistSignaturesOnCurrentPV();
-
-      renderPVDocument(currentPV);
-      const planche = currentPV.type === 'planche_photo';
-      await new Promise((r) => requestAnimationFrame(() => {
-        if (!planche) updatePaginationAndContinuationHeaders(currentPV, currentPV.codeUnite || getSettings().codeUnite);
-        r();
-      }));
-
-      if (typeof closeSignatureModal === 'function') closeSignatureModal();
-      document.body.classList.add('pdf-exporting');
-
-      const pagebreak = { mode: ['css', 'legacy'], before: '.pv-continuation-header',
-        avoid: ['.pv-seized-entry', '.pv-photo-item', '.pv-bandeau-group', '.pv-signature', '.pv-dual-signatures', '.pv-triple-signatures', '.pv-identity-table'] };
+      const pagebreak = {
+        mode: ['css', 'legacy'],
+        before: '.pv-continuation-header',
+        avoid: [
+          '.pv-seized-entry', '.pv-photo-item', '.pv-bandeau-group',
+          '.pv-signature', '.pv-dual-signatures', '.pv-triple-signatures', '.pv-identity-table'
+        ]
+      };
       if (planche) pagebreak.after = '.pl-sheet';
 
       const worker = window.html2pdf().set({
         margin: 0,
-        filename: pdfName(currentPV) + '-chiffre.pdf',
+        filename: pdfName(currentPV) + '-securise.pdf',
         image: { type: 'jpeg', quality: 0.95 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         pagebreak: pagebreak
       }).from($('#pv-render-target'));
 
-      const rawArrayBuffer = await worker.outputPdf('arraybuffer');
-      const encryptedBytes = await encryptPdfBytesWithPdfLib(rawArrayBuffer, password);
+      return await worker.outputPdf('arraybuffer');
+    } finally {
+      document.body.classList.remove('pdf-exporting');
+      scheduleFit();
+    }
+  }
+
+  async function runSecurePdfExport(password) {
+    let pwd = String(password || '');
+    try {
+      const rawBuffer = await buildRawPdfArrayBuffer();
+
+      let encryptedBytes = null;
+      if (typeof window.__pvEncryptPdf === 'function') {
+        encryptedBytes = await window.__pvEncryptPdf(rawBuffer, pwd);
+      }
 
       if (!encryptedBytes) {
-        toast('Chiffrement PDF indisponible : ajoutez vendor/pdf-lib.min.js (avec support encrypt) ou utilisez un outil dédié.', 'error', 6000);
+        toast(
+          'Export sécurisé indisponible : aucun module local de chiffrement PDF (window.__pvEncryptPdf) n\'est chargé.',
+          'error',
+          6500
+        );
         return;
       }
 
+      if (typeof closeSignatureModal === 'function') closeSignatureModal();
       const blob = new Blob([encryptedBytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = pdfName(currentPV) + '-chiffre.pdf';
+      a.download = pdfName(currentPV) + '-securise.pdf';
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
 
-      toast('PDF chiffré généré. Ne transmettez jamais le mot de passe par le même canal.', 'ok', 4500);
-    } catch (e) {
-      console.error('Chiffrement PDF :', e);
-      toast('Chiffrement impossible en local : décochez le chiffrement pour utiliser l\'impression puis un outil dédié.', 'error', 5500);
-    } finally {
-      password = '';
-      document.body.classList.remove('pdf-exporting');
-      scheduleFit();
       autosaveSigned();
       updateLockBanner();
       updatePreviewSignatureButtons();
+      toast('PDF sécurisé téléchargé. Transmettez le mot de passe par un autre canal.', 'ok', 5000);
+    } catch (e) {
+      console.error('Export sécurisé :', e);
+      toast('Impossible de générer le PDF sécurisé en local.', 'error', 5000);
+    } finally {
+      pwd = '';
     }
   }
 
-  function proceedPrintAfterCheck() {
-    ensurePdfCryptoUI();
-    const chk = $('#pdf-crypto-enable');
-    const p1 = $('#pdf-pwd');
-    const p2 = $('#pdf-pwd-confirm');
-    const wantCrypto = !!(chk && chk.checked);
-
-    if (wantCrypto) {
+  function proceedExportAfterCheck() {
+    ensureExportChoiceUI();
+    if (exportMode === 'secure') {
+      const p1 = $('#pdf-pwd');
+      const p2 = $('#pdf-pwd-confirm');
       const pwd = (p1 && p1.value) || '';
       const conf = (p2 && p2.value) || '';
-      if (!pwd) { toast('Saisissez un mot de passe pour chiffrer le PDF.', 'error'); return; }
+      if (!pwd) { toast('Saisissez un mot de passe pour l\'export sécurisé.', 'error'); return; }
       if (pwd !== conf) { toast('Les deux mots de passe ne correspondent pas.', 'error'); return; }
       if (p1) p1.value = '';
       if (p2) p2.value = '';
-      directEncryptedPdf(pwd);
+      runSecurePdfExport(pwd);
       return;
     }
 
@@ -951,12 +974,12 @@
   window.applySignatureAndPrint = function () {
     if (bypassPdfCheckOnce) {
       bypassPdfCheckOnce = false;
-      return proceedPrintAfterCheck.apply(this, arguments);
+      return proceedExportAfterCheck.apply(this, arguments);
     }
     const self = this, args = arguments;
     runCheck('pdf', () => {
       bypassPdfCheckOnce = true;
-      proceedPrintAfterCheck.apply(self, args);
+      proceedExportAfterCheck.apply(self, args);
     });
   };
 
@@ -968,28 +991,27 @@
     const self = this, args = arguments;
     runCheck('pdf', () => {
       _rawOpenSig.apply(self, args);
-      ensurePdfCryptoUI();
-      resetPdfCryptoInputs();
+      ensureExportChoiceUI();
+      resetExportChoiceUI();
     });
   };
 
-  function detectHtml2Pdf() {
+  function updateCryptoHint() {
     const hint = $('#pdf-crypto-hint');
-    if (location.protocol === 'file:' || !window.fetch) {
-      if (hint) hint.textContent = 'Chiffrement direct indisponible en file:// : utilisez l\'impression puis un outil dédié.';
-      return;
+    if (!hint) return;
+    if (typeof window.__pvEncryptPdf === 'function') {
+      hint.textContent = 'Module de chiffrement local détecté. Transmettez le mot de passe par un canal distinct.';
+    } else if (location.protocol === 'file:' || !window.fetch) {
+      hint.textContent = 'Export sécurisé indisponible en file:// ; utilisez l\'export classique.';
+    } else {
+      fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' })
+        .then((r) => {
+          hint.textContent = r.ok
+            ? 'Module de chiffrement PDF absent : l\'export sécurisé restera bloqué tant que window.__pvEncryptPdf n\'est pas branché.'
+            : 'vendor/html2pdf.bundle.min.js absent : utilisez l\'export classique ou branchez un module local.';
+        })
+        .catch(() => {});
     }
-    Promise.all([
-      fetch('vendor/html2pdf.bundle.min.js', { method: 'HEAD' }).then((r) => r.ok).catch(() => false),
-      fetch('vendor/pdf-lib.min.js', { method: 'HEAD' }).then((r) => r.ok).catch(() => false)
-    ]).then(([hasH, hasP]) => {
-      if (!hint) return;
-      if (hasH && hasP) {
-        hint.textContent = 'Export chiffré local prêt. Ne transmettez jamais le mot de passe par le même canal.';
-      } else {
-        hint.textContent = 'Pour le chiffrement direct, hébergez vendor/html2pdf.bundle.min.js et vendor/pdf-lib.min.js ; sinon utilisez l\'impression.';
-      }
-    });
   }
 
   /* =========================================================
@@ -1550,7 +1572,7 @@
     initCollapsible();
     buildSettingsExtras();
     initSnippetObserver();
-    detectHtml2Pdf();
+    updateCryptoHint();
     window.renderSavedList();
   }
 
